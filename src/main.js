@@ -1,4 +1,5 @@
 import './style.css';
+import { parseDuration } from './duration.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -171,22 +172,6 @@ function togglePause() {
   }
   saveTimer();
   render();
-}
-
-// "25" = minutes, "1:30" = m:ss, "1:02:03" = h:mm:ss, "1h30m" / "90s" = units. Returns ms or NaN.
-function parseDuration(text) {
-  const s = text.trim().toLowerCase().replace(/\s+/g, '');
-  if (!s) return 0;
-  if (/^\d+(\.\d+)?$/.test(s)) return Math.round(parseFloat(s) * 60) * 1000;
-  if (/^\d+(:\d{1,2}){1,2}$/.test(s)) {
-    return s.split(':').reduce((total, part) => total * 60 + Number(part), 0) * 1000;
-  }
-  const units = s.match(/^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$/);
-  if (units && (units[1] || units[2] || units[3])) {
-    const [h, m, sec] = units.slice(1).map((n) => parseFloat(n || 0));
-    return Math.round(h * 3600 + m * 60 + sec) * 1000;
-  }
-  return NaN;
 }
 
 function formatDuration(totalSeconds) {
