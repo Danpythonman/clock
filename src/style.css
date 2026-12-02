@@ -62,7 +62,8 @@ body.idle { cursor: none; }
   max-width: 92vw;
   margin: 0 0 5vmin;
   text-align: center;
-  font: 600 clamp(20px, 6vmin, 64px)/1.15 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  flex: none;
+  font: 600 clamp(20px, 6vmin, 64px)/1.3 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   text-wrap: balance;
   overflow-wrap: anywhere;
   /* Wrap to at most two lines */
@@ -99,7 +100,8 @@ body.idle { cursor: none; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 clamp(16px, 4.5vmin, 48px)/1.2 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  flex: none;
+  font: 500 clamp(16px, 4.5vmin, 48px)/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   letter-spacing: 0.02em;
   color: var(--dim);
 }
