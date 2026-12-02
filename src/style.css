@@ -43,6 +43,10 @@ body {
 
 body.idle { cursor: none; }
 
+/* Clicking the page title or a panel opens its editor. */
+.heading, .panel { cursor: pointer; }
+body.idle .heading, body.idle .panel { cursor: none; }
+
 /* Layout: a clock panel and a timer panel, each with an analog face and a digital readout */
 .clock {
   position: fixed;

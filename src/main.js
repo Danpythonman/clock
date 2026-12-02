@@ -220,7 +220,8 @@ const dialog = $('timer-dialog');
 const form = $('timer-form');
 const timerError = $('timer-error');
 
-function openTimerDialog() {
+// `focus` names the field to focus: duration or title.
+function openTimerDialog(focus = 'duration') {
   form.reset();
   if (timer) {
     form.elements.title.value = timer.title;
@@ -233,7 +234,7 @@ function openTimerDialog() {
   $('timer-pause').textContent = timer?.paused != null ? 'Resume' : 'Pause';
   updateStartsFields();
   dialog.showModal();
-  form.elements.duration.focus();
+  form.elements[focus].focus();
 }
 
 // "Already passed" only applies when starting now; a start time in the past implies it.
@@ -261,7 +262,7 @@ function nearestTime(hhmm, now) {
   return candidates.reduce((best, t) => (Math.abs(t - now) < Math.abs(best - now) ? t : best));
 }
 
-$('timer-button').addEventListener('click', openTimerDialog);
+$('timer-button').addEventListener('click', () => openTimerDialog());
 $('timer-cancel').addEventListener('click', () => dialog.close());
 $('timer-clear').addEventListener('click', () => {
   clearTimer();
@@ -280,16 +281,17 @@ $('timer-presets').addEventListener('click', (e) => {
 const titleDialog = $('title-dialog');
 const titleForm = $('title-form');
 
-function openTitleDialog() {
+// `focus` names the field to focus: heading, clock or timer.
+function openTitleDialog(focus = 'heading') {
   titleForm.elements.heading.value = settings.heading;
   titleForm.elements.clock.value = settings.clockTitle;
   titleForm.elements.timer.value = timer?.title ?? '';
   $('timer-title-field').hidden = !timer;
   titleDialog.showModal();
-  titleForm.elements.heading.focus();
+  titleForm.elements[focus].focus();
 }
 
-$('title-button').addEventListener('click', openTitleDialog);
+$('title-button').addEventListener('click', () => openTitleDialog());
 $('title-cancel').addEventListener('click', () => titleDialog.close());
 titleForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -475,12 +477,43 @@ function updateFullscreenButton() {
 
 if (canFullscreen) {
   fsButton.addEventListener('click', toggleFullscreen);
-  $('clock').addEventListener('dblclick', toggleFullscreen);
   document.addEventListener('fullscreenchange', updateFullscreenButton);
   document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
 } else {
   fsButton.hidden = true; // e.g. iPhone Safari
 }
+
+// ---------- Click to edit ----------
+
+// Clicking part of the display opens the modal that edits it. Double-click toggles fullscreen, so a single
+// click waits out the double-click window first.
+const DOUBLE_CLICK_MS = 300;
+let clickTimer;
+
+function editorFor(target) {
+  if (target.closest('#heading')) return () => openTitleDialog('heading');
+  if (target.closest('#clock-panel')) return () => openTitleDialog('clock');
+  if (target.closest('#timer-title')) return () => openTimerDialog('title');
+  if (target.closest('#timer-panel')) return () => openTimerDialog('duration');
+  return null;
+}
+
+$('clock').addEventListener('click', (e) => {
+  clearTimeout(clickTimer);
+  const open = editorFor(e.target);
+  if (!open || e.detail > 1) return; // the second click of a double-click
+  clickTimer = setTimeout(
+    () => {
+      if (!anyDialogOpen()) open();
+    },
+    canFullscreen ? DOUBLE_CLICK_MS : 0,
+  );
+});
+
+$('clock').addEventListener('dblclick', () => {
+  clearTimeout(clickTimer);
+  toggleFullscreen();
+});
 
 // ---------- Keep the screen awake ----------
 
