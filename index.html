@@ -119,7 +119,16 @@
           <button type="button" data-minutes="60">1h</button>
         </div>
 
-        <label>
+        <fieldset class="starts">
+          <legend>Starts</legend>
+          <label class="choice"><input type="radio" name="starts" value="now" checked /> Now</label>
+          <label class="choice">
+            <input type="radio" name="starts" value="at" /> At
+            <input type="time" name="startAt" aria-label="Start time" />
+          </label>
+        </fieldset>
+
+        <label id="elapsed-field">
           Already passed
           <input name="elapsed" placeholder="0:00" autocomplete="off" />
         </label>

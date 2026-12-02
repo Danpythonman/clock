@@ -140,8 +140,9 @@ const timerElapsed = (now) => timer.paused ?? now - timer.start;
 // Align the start to a whole second so the countdown ticks in step with the clock.
 const wholeSecond = (ms) => Math.round(ms / 1000) * 1000;
 
-function startTimer(title, duration, elapsed) {
-  timer = { title, duration, start: wholeSecond(Date.now() - elapsed), paused: null };
+// `start` may be in the future, in which case the timer waits until then.
+function startTimer(title, duration, start) {
+  timer = { title, duration, start: wholeSecond(start), paused: null };
   timerWasDone = false;
   if (settings.show === 'clock') settings.show = 'both';
   saveTimer();
@@ -153,7 +154,7 @@ function startTimer(title, duration, elapsed) {
 function clearTimer() {
   timer = null;
   timerWasDone = null;
-  root.classList.remove('timer-done', 'timer-paused');
+  root.classList.remove('timer-done', 'timer-paused', 'timer-pending');
   saveTimer();
   applySettings();
 }
@@ -161,6 +162,7 @@ function clearTimer() {
 function togglePause() {
   if (!timer) return;
   const now = Date.now();
+  if (now < timer.start) return; // not started yet
   if (timer.paused !== null) {
     timer.start = wholeSecond(now - timer.paused);
     timer.paused = null;
@@ -241,10 +243,37 @@ function openTimerDialog() {
   }
   timerError.textContent = '';
   $('timer-clear').hidden = !timer;
-  $('timer-pause').hidden = !timer || timerElapsed(Date.now()) >= timer.duration;
+  const elapsed = timer && timerElapsed(Date.now());
+  $('timer-pause').hidden = !timer || elapsed < 0 || elapsed >= timer.duration;
   $('timer-pause').textContent = timer?.paused != null ? 'Resume' : 'Pause';
+  updateStartsFields();
   dialog.showModal();
   form.elements.duration.focus();
+}
+
+// "Already passed" only applies when starting now; a start time in the past implies it.
+function updateStartsFields() {
+  form.elements.elapsed.disabled = form.elements.starts.value === 'at';
+}
+
+form.addEventListener('change', updateStartsFields);
+// Picking a time selects "At".
+form.elements.startAt.addEventListener('input', () => {
+  form.elements.starts.value = 'at';
+  updateStartsFields();
+});
+
+// The occurrence of "HH:MM" (yesterday, today or tomorrow) closest to now, e.g. 00:30 at 23:00 is tomorrow.
+function nearestTime(hhmm, now) {
+  const [h, m] = hhmm.split(':').map(Number);
+  const today = new Date(now);
+  today.setHours(h, m, 0, 0);
+  const candidates = [-1, 0, 1].map((days) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() + days);
+    return d.getTime();
+  });
+  return candidates.reduce((best, t) => (Math.abs(t - now) < Math.abs(best - now) ? t : best));
 }
 
 $('timer-button').addEventListener('click', openTimerDialog);
@@ -303,13 +332,23 @@ for (const d of [dialog, titleDialog]) {
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
+  const now = Date.now();
   const duration = parseDuration(form.elements.duration.value);
   const elapsed = parseDuration(form.elements.elapsed.value);
-  if (!(duration > 0)) timerError.textContent = 'Enter a duration, e.g. 25 or 1:30:00.';
-  else if (Number.isNaN(elapsed)) timerError.textContent = "Couldn't read the time already passed.";
-  else if (elapsed >= duration) timerError.textContent = 'Time already passed must be less than the duration.';
-  else {
-    startTimer(form.elements.title.value.trim(), duration, elapsed);
+  const startAt = form.elements.startAt.value;
+  const startsAt = form.elements.starts.value === 'at';
+  const start = startsAt ? startAt && nearestTime(startAt, now) : now - elapsed;
+
+  let error = '';
+  if (!(duration > 0)) error = 'Enter a duration, e.g. 25 or 1:30:00.';
+  else if (startsAt && !startAt) error = 'Pick a start time.';
+  else if (startsAt && start + duration <= now) error = 'A timer starting then would already be over.';
+  else if (!startsAt && Number.isNaN(elapsed)) error = "Couldn't read the time already passed.";
+  else if (!startsAt && elapsed >= duration) error = 'Time already passed must be less than the duration.';
+
+  timerError.textContent = error;
+  if (!error) {
+    startTimer(form.elements.title.value.trim(), duration, start);
     dialog.close();
   }
 });
@@ -345,18 +384,23 @@ const timerEl = { time: $('timer-time'), label: $('timer-label'), fill: $('timer
 function renderTimer(now) {
   if (!timer) return;
   const elapsed = timerElapsed(now.getTime());
-  const remaining = Math.max(0, timer.duration - elapsed);
+  const pending = elapsed < 0;
+  const remaining = Math.max(0, timer.duration - Math.max(0, elapsed));
   const done = remaining === 0;
   const paused = timer.paused !== null;
+  const timeFormat = endFormats[settings.h24 ? 'h24' : 'h12'];
 
   timerEl.time.textContent = formatDuration(Math.ceil(remaining / 1000));
   timerEl.label.textContent = done
     ? 'Done'
     : paused
       ? 'Paused'
-      : `Ends ${endFormats[settings.h24 ? 'h24' : 'h12'].format(timer.start + timer.duration)}`;
+      : pending
+        ? `Starts ${timeFormat.format(timer.start)}`
+        : `Ends ${timeFormat.format(timer.start + timer.duration)}`;
   root.classList.toggle('timer-done', done);
   root.classList.toggle('timer-paused', paused && !done);
+  root.classList.toggle('timer-pending', pending);
 
   // Pie slice from 12 o'clock, clockwise, filling as time passes.
   const progress = Math.min(1, Math.max(0, elapsed / timer.duration));

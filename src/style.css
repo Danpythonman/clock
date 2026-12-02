@@ -201,7 +201,8 @@ body.idle { cursor: none; }
 .timer-hand { stroke: var(--accent); stroke-width: 2; }
 #timer-panel .pin { fill: var(--accent); }
 
-.timer-paused #timer-panel .time { color: var(--dim); }
+.timer-paused #timer-panel .time,
+.timer-pending #timer-panel .time { color: var(--dim); }
 .timer-done #timer-panel .time { color: var(--accent); animation: blink 1s steps(1) infinite; }
 
 @keyframes blink { 50% { opacity: 0.25; } }
@@ -311,7 +312,7 @@ body.idle .controls {
   color: var(--dim);
 }
 
-.dialog input {
+.dialog input:not([type="radio"]) {
   font: 18px/1.2 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   color: var(--fg);
   background: var(--bg);
@@ -320,6 +321,8 @@ body.idle .controls {
   padding: 8px 10px;
 }
 .dialog input.text { font-family: inherit; }
+.dialog input[type="radio"] { margin: 0; accent-color: var(--accent); }
+.dialog input:disabled { opacity: 0.4; }
 .dialog input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
 .dialog button {
@@ -335,6 +338,11 @@ body.idle .controls {
 .dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dialog button.primary { color: var(--bg); background: var(--accent); }
 .dialog [hidden] { display: none; }
+
+.starts { margin: 12px 0 0; padding: 0; border: 0; }
+.starts legend { padding: 0; color: var(--dim); }
+.dialog .choice { flex-direction: row; align-items: center; gap: 8px; margin-top: 6px; color: var(--fg); }
+.dialog label[hidden] { display: none; }
 
 .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .presets button { padding: 5px 9px; border: 1px solid var(--faint); }
