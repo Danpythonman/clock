@@ -1,4 +1,5 @@
 import './style.css';
+import { parseDuration } from './duration.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -140,8 +141,9 @@ const timerElapsed = (now) => timer.paused ?? now - timer.start;
 // Align the start to a whole second so the countdown ticks in step with the clock.
 const wholeSecond = (ms) => Math.round(ms / 1000) * 1000;
 
-function startTimer(title, duration, elapsed) {
-  timer = { title, duration, start: wholeSecond(Date.now() - elapsed), paused: null };
+// `start` may be in the future, in which case the timer waits until then.
+function startTimer(title, duration, start) {
+  timer = { title, duration, start: wholeSecond(start), paused: null };
   timerWasDone = false;
   if (settings.show === 'clock') settings.show = 'both';
   saveTimer();
@@ -153,7 +155,7 @@ function startTimer(title, duration, elapsed) {
 function clearTimer() {
   timer = null;
   timerWasDone = null;
-  root.classList.remove('timer-done', 'timer-paused');
+  root.classList.remove('timer-done', 'timer-paused', 'timer-pending');
   saveTimer();
   applySettings();
 }
@@ -161,6 +163,7 @@ function clearTimer() {
 function togglePause() {
   if (!timer) return;
   const now = Date.now();
+  if (now < timer.start) return; // not started yet
   if (timer.paused !== null) {
     timer.start = wholeSecond(now - timer.paused);
     timer.paused = null;
@@ -169,22 +172,6 @@ function togglePause() {
   }
   saveTimer();
   render();
-}
-
-// "25" = minutes, "1:30" = m:ss, "1:02:03" = h:mm:ss, "1h30m" / "90s" = units. Returns ms or NaN.
-function parseDuration(text) {
-  const s = text.trim().toLowerCase().replace(/\s+/g, '');
-  if (!s) return 0;
-  if (/^\d+(\.\d+)?$/.test(s)) return Math.round(parseFloat(s) * 60) * 1000;
-  if (/^\d+(:\d{1,2}){1,2}$/.test(s)) {
-    return s.split(':').reduce((total, part) => total * 60 + Number(part), 0) * 1000;
-  }
-  const units = s.match(/^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$/);
-  if (units && (units[1] || units[2] || units[3])) {
-    const [h, m, sec] = units.slice(1).map((n) => parseFloat(n || 0));
-    return Math.round(h * 3600 + m * 60 + sec) * 1000;
-  }
-  return NaN;
 }
 
 function formatDuration(totalSeconds) {
@@ -233,7 +220,8 @@ const dialog = $('timer-dialog');
 const form = $('timer-form');
 const timerError = $('timer-error');
 
-function openTimerDialog() {
+// `focus` names the field to focus: duration or title.
+function openTimerDialog(focus = 'duration') {
   form.reset();
   if (timer) {
     form.elements.title.value = timer.title;
@@ -241,13 +229,40 @@ function openTimerDialog() {
   }
   timerError.textContent = '';
   $('timer-clear').hidden = !timer;
-  $('timer-pause').hidden = !timer || timerElapsed(Date.now()) >= timer.duration;
+  const elapsed = timer && timerElapsed(Date.now());
+  $('timer-pause').hidden = !timer || elapsed < 0 || elapsed >= timer.duration;
   $('timer-pause').textContent = timer?.paused != null ? 'Resume' : 'Pause';
+  updateStartsFields();
   dialog.showModal();
-  form.elements.duration.focus();
+  form.elements[focus].focus();
 }
 
-$('timer-button').addEventListener('click', openTimerDialog);
+// "Already passed" only applies when starting now; a start time in the past implies it.
+function updateStartsFields() {
+  form.elements.elapsed.disabled = form.elements.starts.value === 'at';
+}
+
+form.addEventListener('change', updateStartsFields);
+// Picking a time selects "At".
+form.elements.startAt.addEventListener('input', () => {
+  form.elements.starts.value = 'at';
+  updateStartsFields();
+});
+
+// The occurrence of "HH:MM" (yesterday, today or tomorrow) closest to now, e.g. 00:30 at 23:00 is tomorrow.
+function nearestTime(hhmm, now) {
+  const [h, m] = hhmm.split(':').map(Number);
+  const today = new Date(now);
+  today.setHours(h, m, 0, 0);
+  const candidates = [-1, 0, 1].map((days) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() + days);
+    return d.getTime();
+  });
+  return candidates.reduce((best, t) => (Math.abs(t - now) < Math.abs(best - now) ? t : best));
+}
+
+$('timer-button').addEventListener('click', () => openTimerDialog());
 $('timer-cancel').addEventListener('click', () => dialog.close());
 $('timer-clear').addEventListener('click', () => {
   clearTimer();
@@ -266,16 +281,17 @@ $('timer-presets').addEventListener('click', (e) => {
 const titleDialog = $('title-dialog');
 const titleForm = $('title-form');
 
-function openTitleDialog() {
+// `focus` names the field to focus: heading, clock or timer.
+function openTitleDialog(focus = 'heading') {
   titleForm.elements.heading.value = settings.heading;
   titleForm.elements.clock.value = settings.clockTitle;
   titleForm.elements.timer.value = timer?.title ?? '';
   $('timer-title-field').hidden = !timer;
   titleDialog.showModal();
-  titleForm.elements.heading.focus();
+  titleForm.elements[focus].focus();
 }
 
-$('title-button').addEventListener('click', openTitleDialog);
+$('title-button').addEventListener('click', () => openTitleDialog());
 $('title-cancel').addEventListener('click', () => titleDialog.close());
 titleForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -303,13 +319,23 @@ for (const d of [dialog, titleDialog]) {
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
+  const now = Date.now();
   const duration = parseDuration(form.elements.duration.value);
   const elapsed = parseDuration(form.elements.elapsed.value);
-  if (!(duration > 0)) timerError.textContent = 'Enter a duration, e.g. 25 or 1:30:00.';
-  else if (Number.isNaN(elapsed)) timerError.textContent = "Couldn't read the time already passed.";
-  else if (elapsed >= duration) timerError.textContent = 'Time already passed must be less than the duration.';
-  else {
-    startTimer(form.elements.title.value.trim(), duration, elapsed);
+  const startAt = form.elements.startAt.value;
+  const startsAt = form.elements.starts.value === 'at';
+  const start = startsAt ? startAt && nearestTime(startAt, now) : now - elapsed;
+
+  let error = '';
+  if (!(duration > 0)) error = 'Enter a duration, e.g. 25 or 1:30:00.';
+  else if (startsAt && !startAt) error = 'Pick a start time.';
+  else if (startsAt && start + duration <= now) error = 'A timer starting then would already be over.';
+  else if (!startsAt && Number.isNaN(elapsed)) error = "Couldn't read the time already passed.";
+  else if (!startsAt && elapsed >= duration) error = 'Time already passed must be less than the duration.';
+
+  timerError.textContent = error;
+  if (!error) {
+    startTimer(form.elements.title.value.trim(), duration, start);
     dialog.close();
   }
 });
@@ -345,18 +371,23 @@ const timerEl = { time: $('timer-time'), label: $('timer-label'), fill: $('timer
 function renderTimer(now) {
   if (!timer) return;
   const elapsed = timerElapsed(now.getTime());
-  const remaining = Math.max(0, timer.duration - elapsed);
+  const pending = elapsed < 0;
+  const remaining = Math.max(0, timer.duration - Math.max(0, elapsed));
   const done = remaining === 0;
   const paused = timer.paused !== null;
+  const timeFormat = endFormats[settings.h24 ? 'h24' : 'h12'];
 
   timerEl.time.textContent = formatDuration(Math.ceil(remaining / 1000));
   timerEl.label.textContent = done
     ? 'Done'
     : paused
       ? 'Paused'
-      : `Ends ${endFormats[settings.h24 ? 'h24' : 'h12'].format(timer.start + timer.duration)}`;
+      : pending
+        ? `Starts ${timeFormat.format(timer.start)}`
+        : `Ends ${timeFormat.format(timer.start + timer.duration)}`;
   root.classList.toggle('timer-done', done);
   root.classList.toggle('timer-paused', paused && !done);
+  root.classList.toggle('timer-pending', pending);
 
   // Pie slice from 12 o'clock, clockwise, filling as time passes.
   const progress = Math.min(1, Math.max(0, elapsed / timer.duration));
@@ -446,12 +477,43 @@ function updateFullscreenButton() {
 
 if (canFullscreen) {
   fsButton.addEventListener('click', toggleFullscreen);
-  $('clock').addEventListener('dblclick', toggleFullscreen);
   document.addEventListener('fullscreenchange', updateFullscreenButton);
   document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
 } else {
   fsButton.hidden = true; // e.g. iPhone Safari
 }
+
+// ---------- Click to edit ----------
+
+// Clicking part of the display opens the modal that edits it. Double-click toggles fullscreen, so a single
+// click waits out the double-click window first.
+const DOUBLE_CLICK_MS = 300;
+let clickTimer;
+
+function editorFor(target) {
+  if (target.closest('#heading')) return () => openTitleDialog('heading');
+  if (target.closest('#clock-panel')) return () => openTitleDialog('clock');
+  if (target.closest('#timer-title')) return () => openTimerDialog('title');
+  if (target.closest('#timer-panel')) return () => openTimerDialog('duration');
+  return null;
+}
+
+$('clock').addEventListener('click', (e) => {
+  clearTimeout(clickTimer);
+  const open = editorFor(e.target);
+  if (!open || e.detail > 1) return; // the second click of a double-click
+  clickTimer = setTimeout(
+    () => {
+      if (!anyDialogOpen()) open();
+    },
+    canFullscreen ? DOUBLE_CLICK_MS : 0,
+  );
+});
+
+$('clock').addEventListener('dblclick', () => {
+  clearTimeout(clickTimer);
+  toggleFullscreen();
+});
 
 // ---------- Keep the screen awake ----------
 
